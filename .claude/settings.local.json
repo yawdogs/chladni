@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:www.nature.com)",
+      "WebSearch",
+      "WebFetch(domain:galileo.math.siu.edu)",
+      "WebFetch(domain:www.et.byu.edu)",
+      "WebFetch(domain:pmc.ncbi.nlm.nih.gov)",
+      "WebFetch(domain:www.dynamicmath.xyz)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)"
+    ]
+  }
+}

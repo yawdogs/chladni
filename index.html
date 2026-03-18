@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chladni Plate Simulator — Point-Driven with Symmetry Breaking</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: #0a0a0f;
+    color: #e0e0e0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    padding: 16px 24px;
+    background: #12121a;
+    border-bottom: 1px solid #2a2a3a;
+  }
+  header h1 {
+    font-size: 1.3rem;
+    font-weight: 600;
+    color: #f0f0f0;
+  }
+  header p {
+    font-size: 0.8rem;
+    color: #888;
+    margin-top: 4px;
+  }
+  header a { color: #7aa2f7; text-decoration: none; }
+  header a:hover { text-decoration: underline; }
+  .app {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+  .sidebar {
+    width: 340px;
+    min-width: 340px;
+    background: #12121a;
+    border-right: 1px solid #2a2a3a;
+    overflow-y: auto;
+    padding: 16px;
+  }
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    gap: 16px;
+  }
+  .canvas-wrap {
+    position: relative;
+    border: 1px solid #2a2a3a;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #000;
+  }
+  canvas { display: block; cursor: crosshair; }
+  .info-bar {
+    display: flex;
+    gap: 24px;
+    font-size: 0.85rem;
+    color: #aaa;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .info-bar span { white-space: nowrap; }
+  .info-bar .val { color: #7aa2f7; font-weight: 600; }
+
+  /* Controls */
+  .section { margin-bottom: 16px; }
+  .section-title {
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #666;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #1e1e2e;
+  }
+  .control { margin-bottom: 12px; }
+  .control label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 0.82rem;
+    margin-bottom: 4px;
+  }
+  .control label .unit { color: #666; font-size: 0.75rem; }
+  .control label .readout {
+    color: #7aa2f7;
+    font-weight: 600;
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: #1e1e2e;
+    outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #7aa2f7;
+    cursor: pointer;
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #7aa2f7;
+    cursor: pointer;
+    border: none;
+  }
+  select {
+    width: 100%;
+    padding: 6px 8px;
+    background: #1e1e2e;
+    color: #e0e0e0;
+    border: 1px solid #2a2a3a;
+    border-radius: 4px;
+    font-size: 0.82rem;
+  }
+  .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+  button {
+    flex: 1;
+    padding: 8px 12px;
+    background: #1e1e3a;
+    color: #7aa2f7;
+    border: 1px solid #2a2a4a;
+    border-radius: 4px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover { background: #2a2a4a; }
+  button.primary { background: #7aa2f7; color: #0a0a0f; border-color: #7aa2f7; font-weight: 600; }
+  button.primary:hover { background: #5a8af7; }
+
+  /* Spectrum chart */
+  .spectrum-wrap {
+    width: 100%;
+    max-width: 700px;
+    height: 120px;
+    border: 1px solid #2a2a3a;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #000;
+    position: relative;
+    cursor: pointer;
+  }
+  .spectrum-wrap canvas { width: 100%; height: 100%; }
+  .spectrum-label {
+    position: absolute;
+    bottom: 4px;
+    right: 8px;
+    font-size: 0.7rem;
+    color: #555;
+  }
+
+  /* Presets */
+  .preset-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .preset-grid button { font-size: 0.75rem; padding: 6px; }
+
+  /* Equation display */
+  .eq-box {
+    background: #0e0e18;
+    border: 1px solid #1e1e2e;
+    border-radius: 4px;
+    padding: 10px;
+    font-family: 'Cambria Math', 'Latin Modern Math', serif;
+    font-size: 0.85rem;
+    color: #aaa;
+    line-height: 1.6;
+    margin-bottom: 12px;
+  }
+  .eq-box .eq { color: #c0c0d0; font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Point-Driven Chladni Figures with Symmetry Breaking</h1>
+  <p>Interactive simulation based on Tuan et al., <a href="https://www.nature.com/articles/s41598-018-29244-6" target="_blank">Sci. Rep. 8, 10844 (2018)</a></p>
+</header>
+
+<div class="app">
+  <div class="sidebar">
+
+    <div class="section">
+      <div class="section-title">Driving Frequency</div>
+      <div class="control">
+        <label>
+          <span>Frequency <span class="unit">(f/f<sub>0</sub>)</span></span>
+          <span class="readout" id="freq-val">4.00</span>
+        </label>
+        <input type="range" id="freq" min="0.1" max="30" step="0.01" value="4">
+      </div>
+      <div class="control">
+        <label>
+          <span>Fine tune <span class="unit">(&plusmn;0.5)</span></span>
+          <span class="readout" id="fine-val">0.00</span>
+        </label>
+        <input type="range" id="fine" min="-0.5" max="0.5" step="0.001" value="0">
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Symmetry Breaking</div>
+      <div class="eq-box">
+        <span class="eq">&delta;</span> controls anisotropy: eigenvalues split as
+        <span class="eq">K&sup2; = (n&sub1;(1&minus;&delta;))&sup2; + (n&sub2;(1+&delta;))&sup2;</span>
+      </div>
+      <div class="control">
+        <label>
+          <span>&delta; <span class="unit">(symmetry-breaking)</span></span>
+          <span class="readout" id="delta-val">0.014</span>
+        </label>
+        <input type="range" id="delta" min="0" max="0.3" step="0.001" value="0.014">
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Driving Position</div>
+      <div class="control">
+        <label>
+          <span>x' <span class="unit">(0 = center)</span></span>
+          <span class="readout" id="xdrive-val">0.50</span>
+        </label>
+        <input type="range" id="xdrive" min="0" max="1" step="0.005" value="0.5">
+      </div>
+      <div class="control">
+        <label>
+          <span>y' <span class="unit">(0 = center)</span></span>
+          <span class="readout" id="ydrive-val">0.50</span>
+        </label>
+        <input type="range" id="ydrive" min="0" max="1" step="0.005" value="0.5">
+      </div>
+      <p style="font-size:0.75rem;color:#555;margin-top:4px;">Or click the plate to set driving point</p>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Damping &amp; Coupling</div>
+      <div class="control">
+        <label>
+          <span>&gamma; <span class="unit">(damping)</span></span>
+          <span class="readout" id="gamma-val">0.160</span>
+        </label>
+        <input type="range" id="gamma" min="0.001" max="0.5" step="0.001" value="0.16">
+      </div>
+      <div class="control">
+        <label>
+          <span>&alpha; <span class="unit">(coupling)</span></span>
+          <span class="readout" id="alpha-val">0.10</span>
+        </label>
+        <input type="range" id="alpha" min="0" max="1" step="0.01" value="0.1">
+      </div>
+      <div class="control">
+        <label>
+          <span>m<sub>a</sub>/m<sub>p</sub> <span class="unit">(mass ratio)</span></span>
+          <span class="readout" id="mratio-val">0.100</span>
+        </label>
+        <input type="range" id="mratio" min="0.001" max="0.5" step="0.001" value="0.1">
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Display</div>
+      <div class="control">
+        <label>Colormap</label>
+        <select id="colormap">
+          <option value="purple" selected>Purple (Fig. 7)</option>
+          <option value="sand">Sand (classic)</option>
+          <option value="heat">Heat</option>
+          <option value="blue">Blue-White</option>
+          <option value="bw">Black &amp; White</option>
+          <option value="viridis">Viridis</option>
+        </select>
+      </div>
+      <div class="control">
+        <label>
+          <span>Max modes <span class="unit">(N<sub>max</sub>)</span></span>
+          <span class="readout" id="nmax-val">20</span>
+        </label>
+        <input type="range" id="nmax" min="5" max="40" step="1" value="20">
+      </div>
+      <div class="control">
+        <label>
+          <span>Resolution</span>
+          <span class="readout" id="res-val">400</span>
+        </label>
+        <input type="range" id="res" min="100" max="600" step="50" value="400">
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Figure 7 — &theta; = &pi;/6, &delta; = 0.014</div>
+      <div class="preset-grid" style="grid-template-columns: 1fr 1fr 1fr;">
+        <button onclick="loadPreset('fig7_i')" class="primary">Fig 7(i)</button>
+        <button onclick="loadPreset('fig7_ii')" class="primary">Fig 7(ii)</button>
+        <button onclick="loadPreset('fig7_iii')" class="primary">Fig 7(iii)</button>
+        <button onclick="loadPreset('fig7_iv')" class="primary">Fig 7(iv)</button>
+        <button onclick="loadPreset('fig7_v')" class="primary">Fig 7(v)</button>
+        <button onclick="loadPreset('fig7_vi')" class="primary">Fig 7(vi)</button>
+      </div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button onclick="loadPreset('fig7_base')">Fig 7 base params</button>
+        <button onclick="findResonances()" id="find-btn">Find Resonances</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">General Presets</div>
+      <div class="preset-grid">
+        <button onclick="loadPreset('iso_center')">Isotropic center</button>
+        <button onclick="loadPreset('iso_off')">Isotropic off-center</button>
+        <button onclick="loadPreset('aniso_center')">Anisotropic center</button>
+        <button onclick="loadPreset('aniso_off')">Anisotropic off-center</button>
+        <button onclick="loadPreset('high_mode')">High mode</button>
+        <button onclick="loadPreset('nodal_drive')">Nodal driving pt</button>
+        <button onclick="loadPreset('low_damp')">Low damping</button>
+        <button onclick="loadPreset('strong_break')">Strong breaking</button>
+      </div>
+      <div class="btn-row" style="margin-top:12px;">
+        <button onclick="scanFrequency()" id="scan-btn">Frequency Scan</button>
+        <button onclick="stopScan()" id="stop-btn" style="display:none;">Stop</button>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="main">
+    <div class="canvas-wrap">
+      <canvas id="plate" width="500" height="500"></canvas>
+    </div>
+    <div class="info-bar">
+      <span>Resonant modes: <span class="val" id="info-modes">—</span></span>
+      <span>N<sub>eff</sub>: <span class="val" id="info-neff">—</span></span>
+      <span>Dominant (n<sub>1</sub>,n<sub>2</sub>): <span class="val" id="info-dom">—</span></span>
+      <span>&eta;: <span class="val" id="info-eta">—</span></span>
+    </div>
+    <div class="spectrum-wrap" id="spectrum-wrap">
+      <canvas id="spectrum"></canvas>
+      <span class="spectrum-label">Click to set frequency &bull; Driving Power Efficiency &eta;(&omega;)</span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// Point-Driven Chladni Plate Simulation
+// Based on: Tuan et al., Sci. Rep. 8, 10844 (2018)
+//
+// Optimized version: Web Worker computation, flat typed arrays,
+// colormap LUT, spectrum caching, interactive-res preview
+// ============================================================
+
+const $ = id => document.getElementById(id);
+
+// --- State ---
+let params = {
+  freq: 4.0,
+  fine: 0.0,
+  delta: 0.014,
+  xdrive: 0.5,
+  ydrive: 0.5,
+  gamma: 0.16,
+  alpha: 0.1,
+  mratio: 0.1,
+  nmax: 20,
+  res: 400,
+  colormap: 'purple'
+};
+
+let scanning = false;
+let scanRAF = null;
+let dragging = false; // true while a slider is being dragged
+
+// --- Spectrum cache ---
+// Only recompute spectrum when non-frequency params change
+let cachedSpectrum = null;
+let spectrumParamsKey = '';
+
+function spectrumKey() {
+  return `${params.delta}|${params.xdrive}|${params.ydrive}|${params.gamma}|${params.alpha}|${params.mratio}|${params.nmax}`;
+}
+
+// ============================================================
+// Web Worker (inline via Blob URL)
+// ============================================================
+const workerCode = `
+"use strict";
+
+// Compute plate response |Psi(x,y)|^2
+function computePlate(p) {
+  const { delta, gamma, alpha, mratio, nmax, res, freq, fine } = p;
+  const w = freq + fine;
+  const xp = p.xdrive;
+  const yp = p.ydrive;
+  const N = res;
+
+  const w2 = w * w;
+  const g2 = gamma * gamma;
+  const PI = Math.PI;
+
+  // Collect modes and compute Xi
+  // Use flat arrays for hot-loop performance
+  const maxModes = (nmax + 1) * (nmax + 1);
+  const mN1 = new Int32Array(maxModes);
+  const mN2 = new Int32Array(maxModes);
+  const mCRe = new Float64Array(maxModes);
+  const mCIm = new Float64Array(maxModes);
+  const mCoeffMag2 = new Float64Array(maxModes);
+  let modeCount = 0;
+
+  let xiRe = 0, xiIm = 0;
+
+  for (let n1 = 0; n1 <= nmax; n1++) {
+    for (let n2 = 0; n2 <= nmax; n2++) {
+      if (n1 === 0 && n2 === 0) continue;
+
+      const ev = (1 - delta) * n1 * n1 + (1 + delta) * n2 * n2;
+      const ev2 = ev * ev;
+      const dr = ev2 - w2 + g2;
+      const di = 2 * w * gamma;
+      const denom2 = dr * dr + di * di;
+      if (denom2 < 1e-30) continue;
+
+      const phiDrive = Math.cos(n1 * PI * xp) * Math.cos(n2 * PI * yp);
+      const phi2 = phiDrive * phiDrive;
+
+      let norm = 1;
+      if (n1 > 0) norm *= 2;
+      if (n2 > 0) norm *= 2;
+
+      xiRe += norm * w2 * phi2 * dr / denom2;
+      xiIm += norm * w2 * phi2 * di / denom2;
+
+      // Store for later
+      const idx = modeCount++;
+      mN1[idx] = n1;
+      mN2[idx] = n2;
+      // Temporarily store intermediate values; we'll compute coefficients after Xi is done
+      mCRe[idx] = phiDrive; // reuse as phiDrive
+      mCIm[idx] = denom2;   // reuse as denom2
+      mCoeffMag2[idx] = norm; // reuse as norm
+    }
+  }
+
+  // Coupling
+  const coupRe = 1 + alpha * xiRe;
+  const coupIm = alpha * xiIm;
+  const coup2 = coupRe * coupRe + coupIm * coupIm;
+
+  const prefRe = 4 * mratio * coupRe / coup2;
+  const prefIm = -4 * mratio * coupIm / coup2;
+
+  const axi2 = alpha * alpha * (xiRe * xiRe + xiIm * xiIm);
+  const eta = mratio * mratio * axi2 / coup2;
+
+  // Compute actual mode coefficients and Neff
+  let totalMag2 = 0;
+  let domIdx = 0, domVal = 0;
+  let entropy = 0;
+
+  for (let idx = 0; idx < modeCount; idx++) {
+    const n1 = mN1[idx];
+    const n2 = mN2[idx];
+    const phiDrive = mCRe[idx];
+    const denom2 = mCIm[idx];
+    const norm = mCoeffMag2[idx];
+
+    const ev = (1 - delta) * n1 * n1 + (1 + delta) * n2 * n2;
+    const ev2 = ev * ev;
+    const dr = ev2 - w2 + g2;
+    const di = 2 * w * gamma;
+
+    const scale = phiDrive / denom2;
+    mCRe[idx] = (prefRe * dr + prefIm * di) * scale * norm;
+    mCIm[idx] = (prefIm * dr - prefRe * di) * scale * norm;
+
+    const cmag2 = norm * phiDrive * phiDrive / denom2;
+    mCoeffMag2[idx] = cmag2;
+    totalMag2 += cmag2;
+    if (cmag2 > domVal) { domVal = cmag2; domIdx = idx; }
+  }
+
+  // Neff
+  for (let i = 0; i < modeCount; i++) {
+    const p = mCoeffMag2[i] / totalMag2;
+    if (p > 1e-15) entropy -= p * Math.log(p);
+  }
+  const neff = Math.exp(entropy);
+  const domN1 = mN1[domIdx];
+  const domN2 = mN2[domIdx];
+
+  // Precompute cos tables
+  const cosFlat = new Float64Array((nmax + 1) * N);
+  for (let n = 0; n <= nmax; n++) {
+    const off = n * N;
+    for (let i = 0; i < N; i++) {
+      cosFlat[off + i] = Math.cos(n * PI * (i + 0.5) / N);
+    }
+  }
+
+  // Build |Psi|^2 grid using flat typed arrays in the hot loop
+  const data = new Float64Array(N * N);
+  let maxVal = 0;
+
+  for (let iy = 0; iy < N; iy++) {
+    const rowOff = iy * N;
+    for (let ix = 0; ix < N; ix++) {
+      let re = 0, im = 0;
+      for (let m = 0; m < modeCount; m++) {
+        const basis = cosFlat[mN1[m] * N + ix] * cosFlat[mN2[m] * N + iy];
+        re += mCRe[m] * basis;
+        im += mCIm[m] * basis;
+      }
+      const mag2 = re * re + im * im;
+      data[rowOff + ix] = mag2;
+      if (mag2 > maxVal) maxVal = mag2;
+    }
+  }
+
+  return { data, N, maxVal, eta, neff, domN1, domN2, modes: modeCount };
+}
+
+// Compute spectrum eta(omega) over frequency range
+function computeSpectrum(p) {
+  const { delta, gamma, alpha, mratio, nmax } = p;
+  const xp = p.xdrive;
+  const yp = p.ydrive;
+  const numPoints = 600;
+  const result = new Float64Array(numPoints);
+  const PI = Math.PI;
+  const g2 = gamma * gamma;
+
+  // Precompute mode-independent values
+  const maxModes = (nmax + 1) * (nmax + 1);
+  const mEv2 = new Float64Array(maxModes);
+  const mPhi2Norm = new Float64Array(maxModes);
+  let mc = 0;
+
+  for (let n1 = 0; n1 <= nmax; n1++) {
+    for (let n2 = 0; n2 <= nmax; n2++) {
+      if (n1 === 0 && n2 === 0) continue;
+      const ev = (1 - delta) * n1 * n1 + (1 + delta) * n2 * n2;
+      const phi = Math.cos(n1 * PI * xp) * Math.cos(n2 * PI * yp);
+      let norm = 1;
+      if (n1 > 0) norm *= 2;
+      if (n2 > 0) norm *= 2;
+      mEv2[mc] = ev * ev;
+      mPhi2Norm[mc] = norm * phi * phi;
+      mc++;
+    }
+  }
+
+  for (let i = 0; i < numPoints; i++) {
+    const w = 0.1 + (i / numPoints) * 29.9;
+    const w2 = w * w;
+    const twoWG = 2 * w * gamma;
+
+    let xiRe = 0, xiIm = 0;
+    for (let m = 0; m < mc; m++) {
+      const dr = mEv2[m] - w2 + g2;
+      const denom2 = dr * dr + twoWG * twoWG;
+      if (denom2 < 1e-30) continue;
+      const contrib = w2 * mPhi2Norm[m] / denom2;
+      xiRe += contrib * dr;
+      xiIm += contrib * twoWG;
+    }
+
+    const coupRe = 1 + alpha * xiRe;
+    const coupIm = alpha * xiIm;
+    const coup2 = coupRe * coupRe + coupIm * coupIm;
+    const axi2 = alpha * alpha * (xiRe * xiRe + xiIm * xiIm);
+    result[i] = mratio * mratio * axi2 / coup2;
+  }
+  return result;
+}
+
+self.onmessage = function(e) {
+  const { type, params, id } = e.data;
+  if (type === 'plate') {
+    const result = computePlate(params);
+    self.postMessage({ type: 'plate', result, id }, [result.data.buffer]);
+  } else if (type === 'spectrum') {
+    const result = computeSpectrum(params);
+    self.postMessage({ type: 'spectrum', result, id }, [result.buffer]);
+  } else if (type === 'both') {
+    const plateResult = computePlate(params);
+    const specResult = computeSpectrum(params);
+    self.postMessage({ type: 'both', plateResult, specResult, id }, [plateResult.data.buffer, specResult.buffer]);
+  }
+};
+`;
+
+const workerBlob = new Blob([workerCode], { type: 'application/javascript' });
+const workerURL = URL.createObjectURL(workerBlob);
+const worker = new Worker(workerURL);
+
+let pendingRender = 0; // incremented on each request; stale responses are discarded
+let lastPlateResult = null;
+
+worker.onmessage = function(e) {
+  const { type, id } = e.data;
+  if (id < pendingRender) return; // stale result, discard
+
+  if (type === 'plate') {
+    lastPlateResult = e.data.result;
+    renderPlate(lastPlateResult);
+    updateInfo(lastPlateResult);
+  } else if (type === 'spectrum') {
+    cachedSpectrum = e.data.result;
+    spectrumParamsKey = spectrumKey();
+    renderSpectrumFromCache();
+  } else if (type === 'both') {
+    lastPlateResult = e.data.plateResult;
+    renderPlate(lastPlateResult);
+    updateInfo(lastPlateResult);
+    cachedSpectrum = e.data.specResult;
+    spectrumParamsKey = spectrumKey();
+    renderSpectrumFromCache();
+  }
+};
+
+// ============================================================
+// Colormap LUT — 256-entry precomputed table
+// ============================================================
+let colormapLUT = null; // Uint8Array[256 * 3]
+let colormapLUTName = '';
+
+function buildColormapLUT(name) {
+  if (colormapLUTName === name && colormapLUT) return;
+  colormapLUT = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    const [r, g, b] = colormapFn(t, name);
+    colormapLUT[i * 3] = r;
+    colormapLUT[i * 3 + 1] = g;
+    colormapLUT[i * 3 + 2] = b;
+  }
+  colormapLUTName = name;
+}
+
+function colormapFn(t, name) {
+  t = Math.max(0, Math.min(1, t));
+  switch (name) {
+    case 'purple': {
+      const s = 1 - t;
+      return [
+        Math.floor(30 + 225 * (1 - s * s)),
+        Math.floor(5 + 80 * (1 - s) * (1 - s)),
+        Math.floor(60 + 195 * (1 - s * s * s))
+      ];
+    }
+    case 'sand': {
+      const s = 1 - t;
+      return [
+        Math.floor(220 * s * s + 30 * s),
+        Math.floor(190 * s * s + 20 * s),
+        Math.floor(120 * s * s + 10 * s)
+      ];
+    }
+    case 'heat': {
+      const s = 1 - t;
+      if (s < 0.33) return [Math.floor(s * 3 * 200), 0, 0];
+      if (s < 0.66) return [200, Math.floor((s - 0.33) * 3 * 200), 0];
+      return [200, 200, Math.floor((s - 0.66) * 3 * 255)];
+    }
+    case 'blue': {
+      const s = 1 - t;
+      return [Math.floor(s * 200), Math.floor(s * 220), Math.floor(50 + s * 205)];
+    }
+    case 'bw': {
+      const v = Math.floor((1 - t) * 255);
+      return [v, v, v];
+    }
+    case 'viridis': {
+      const s = 1 - t;
+      return [
+        Math.floor(68 + s * (253 - 68)),
+        Math.floor(1 + s * (231 - 1)),
+        Math.floor(84 + s * (37 - 84) * s + (84) * (1 - s))
+      ];
+    }
+    default: return [128, 128, 128];
+  }
+}
+
+// --- Slider wiring ---
+const sliders = ['freq','fine','delta','xdrive','ydrive','gamma','alpha','mratio','nmax','res'];
+sliders.forEach(name => {
+  const el = $(name);
+  el.addEventListener('input', () => {
+    params[name] = parseFloat(el.value);
+    $(name + '-val').textContent = formatVal(name, params[name]);
+    scheduleRender();
+  });
+  // Track dragging state for interactive-res preview
+  el.addEventListener('mousedown', () => { dragging = true; });
+  el.addEventListener('touchstart', () => { dragging = true; }, { passive: true });
+});
+// On pointer up anywhere, end drag and do full-res render
+window.addEventListener('mouseup', () => { if (dragging) { dragging = false; scheduleRender(); } });
+window.addEventListener('touchend', () => { if (dragging) { dragging = false; scheduleRender(); } });
+
+$('colormap').addEventListener('change', e => { params.colormap = e.target.value; scheduleRender(); });
+
+function formatVal(name, v) {
+  if (name === 'delta' || name === 'gamma') return v.toFixed(3);
+  if (name === 'fine') return (v >= 0 ? '+' : '') + v.toFixed(3);
+  if (name === 'mratio') return v.toFixed(3);
+  if (name === 'nmax' || name === 'res') return v.toFixed(0);
+  return v.toFixed(2);
+}
+
+// --- Click on plate to set driving point ---
+$('plate').addEventListener('click', e => {
+  const rect = $('plate').getBoundingClientRect();
+  const scaleX = $('plate').width / rect.width;
+  const scaleY = $('plate').height / rect.height;
+  params.xdrive = ((e.clientX - rect.left) * scaleX) / $('plate').width;
+  params.ydrive = ((e.clientY - rect.top) * scaleY) / $('plate').height;
+  $('xdrive').value = params.xdrive;
+  $('ydrive').value = params.ydrive;
+  $('xdrive-val').textContent = params.xdrive.toFixed(2);
+  $('ydrive-val').textContent = params.ydrive.toFixed(2);
+  scheduleRender();
+});
+
+// --- Click on spectrum to set frequency ---
+$('spectrum-wrap').addEventListener('click', e => {
+  const rect = $('spectrum-wrap').getBoundingClientRect();
+  const frac = (e.clientX - rect.left) / rect.width;
+  const f = 0.1 + frac * 29.9;
+  params.freq = f;
+  params.fine = 0;
+  $('freq').value = f;
+  $('fine').value = 0;
+  $('freq-val').textContent = f.toFixed(2);
+  $('fine-val').textContent = '+0.000';
+  scheduleRender();
+});
+
+// --- Presets ---
+const FIG7 = { delta: 0.014, xdrive: 0.5, ydrive: 0.5, gamma: 0.16, alpha: 0.1, mratio: 0.1, colormap: 'purple' };
+
+const presets = {
+  fig7_i:    { ...FIG7, freq: 3.944,  fine: 0 },
+  fig7_ii:   { ...FIG7, freq: 4.056,  fine: 0 },
+  fig7_iii:  { ...FIG7, freq: 8.0,    fine: 0 },
+  fig7_iv:   { ...FIG7, freq: 15.776, fine: 0 },
+  fig7_v:    { ...FIG7, freq: 16.224, fine: 0 },
+  fig7_vi:   { ...FIG7, freq: 20.0,   fine: 0 },
+  fig7_base: { ...FIG7, freq: 4.0,    fine: 0 },
+  iso_center:    { freq: 5.0, fine: 0, delta: 0, xdrive: 0.5, ydrive: 0.5, gamma: 0.16, alpha: 0.1, mratio: 0.1, colormap: 'purple' },
+  iso_off:       { freq: 5.0, fine: 0, delta: 0, xdrive: 0.35, ydrive: 0.35, gamma: 0.16, alpha: 0.1, mratio: 0.1, colormap: 'purple' },
+  aniso_center:  { freq: 5.0, fine: 0, delta: 0.08, xdrive: 0.5, ydrive: 0.5, gamma: 0.16, alpha: 0.1, mratio: 0.1, colormap: 'purple' },
+  aniso_off:     { freq: 5.0, fine: 0, delta: 0.08, xdrive: 0.35, ydrive: 0.35, gamma: 0.16, alpha: 0.1, mratio: 0.1, colormap: 'purple' },
+  high_mode:     { freq: 17.0, fine: 0, delta: 0, xdrive: 0.5, ydrive: 0.5, gamma: 0.10, alpha: 0.1, mratio: 0.1, colormap: 'purple' },
+  nodal_drive:   { freq: 5.0, fine: 0, delta: 0.12, xdrive: 0.5, ydrive: 0.5, gamma: 0.12, alpha: 0.1, mratio: 0.1, colormap: 'purple' },
+  low_damp:      { freq: 5.0, fine: 0, delta: 0, xdrive: 0.5, ydrive: 0.5, gamma: 0.03, alpha: 0.1, mratio: 0.1, colormap: 'purple' },
+  strong_break:  { freq: 5.0, fine: 0, delta: 0.25, xdrive: 0.4, ydrive: 0.4, gamma: 0.16, alpha: 0.1, mratio: 0.1, colormap: 'purple' },
+};
+
+function loadPreset(name) {
+  const p = presets[name];
+  Object.keys(p).forEach(k => {
+    params[k] = p[k];
+    if ($(k)) {
+      if (k === 'colormap') {
+        $(k).value = p[k];
+      } else {
+        $(k).value = p[k];
+        $(k + '-val').textContent = formatVal(k, p[k]);
+      }
+    }
+  });
+  scheduleRender();
+}
+
+// --- Find resonances ---
+function findResonances() {
+  // Use synchronous fallback for spectrum (fast enough for one-shot)
+  const needsCompute = spectrumKey() !== spectrumParamsKey || !cachedSpectrum;
+  if (needsCompute) {
+    // Request spectrum from worker and defer peak finding
+    const id = ++pendingRender;
+    worker.postMessage({ type: 'spectrum', params: { ...params }, id });
+    const origHandler = worker.onmessage;
+    worker.onmessage = function(e) {
+      origHandler(e);
+      if (e.data.type === 'spectrum' && e.data.id === id) {
+        worker.onmessage = origHandler;
+        showResonancePeaks();
+      }
+    };
+  } else {
+    showResonancePeaks();
+  }
+}
+
+function showResonancePeaks() {
+  const spec = cachedSpectrum;
+  if (!spec) return;
+  const numPoints = spec.length;
+  const peaks = [];
+  for (let i = 2; i < numPoints - 2; i++) {
+    if (spec[i] > spec[i-1] && spec[i] > spec[i+1] &&
+        spec[i] > spec[i-2] && spec[i] > spec[i+2]) {
+      const f = 0.1 + (i / numPoints) * 29.9;
+      peaks.push({ f, eta: spec[i] });
+    }
+  }
+  peaks.sort((a, b) => b.eta - a.eta);
+  const topPeaks = peaks.slice(0, 12);
+  topPeaks.sort((a, b) => a.f - b.f);
+
+  let existing = document.getElementById('peak-list');
+  if (existing) existing.remove();
+  const div = document.createElement('div');
+  div.id = 'peak-list';
+  div.style.cssText = 'margin-top:8px;background:#0e0e18;border:1px solid #2a2a3a;border-radius:4px;padding:8px;font-size:0.75rem;max-height:180px;overflow-y:auto;';
+  div.innerHTML = '<div style="color:#666;margin-bottom:4px;font-weight:600;">Resonant peaks (click to jump):</div>' +
+    topPeaks.map((p, i) =>
+      `<div class="peak-item" style="cursor:pointer;padding:3px 4px;border-radius:3px;color:#c0c0d0;" ` +
+      `onmouseover="this.style.background='#1e1e3a'" onmouseout="this.style.background=''" ` +
+      `onclick="jumpToFreq(${p.f.toFixed(3)})">` +
+      `<span style="color:#7aa2f7">${(i+1)}.</span> f/f₀ = ${p.f.toFixed(3)} &nbsp; η = ${p.eta.toExponential(2)}</div>`
+    ).join('');
+  $('find-btn').parentElement.after(div);
+}
+
+function jumpToFreq(f) {
+  params.freq = f;
+  params.fine = 0;
+  $('freq').value = f;
+  $('fine').value = 0;
+  $('freq-val').textContent = f.toFixed(2);
+  $('fine-val').textContent = '+0.000';
+  scheduleRender();
+}
+
+// --- Frequency scan animation ---
+function scanFrequency() {
+  scanning = true;
+  $('scan-btn').style.display = 'none';
+  $('stop-btn').style.display = '';
+  let f = 0.5;
+  function step() {
+    if (!scanning) return;
+    f += 0.03;
+    if (f > 30) f = 0.5;
+    params.freq = f;
+    params.fine = 0;
+    $('freq').value = f;
+    $('fine').value = 0;
+    $('freq-val').textContent = f.toFixed(2);
+    $('fine-val').textContent = '+0.000';
+    render();
+    scanRAF = requestAnimationFrame(step);
+  }
+  step();
+}
+function stopScan() {
+  scanning = false;
+  if (scanRAF) cancelAnimationFrame(scanRAF);
+  $('scan-btn').style.display = '';
+  $('stop-btn').style.display = 'none';
+}
+
+// ============================================================
+// Rendering (main thread — uses LUT, receives data from worker)
+// ============================================================
+let renderScheduled = false;
+
+function scheduleRender() {
+  if (renderScheduled) return;
+  renderScheduled = true;
+  requestAnimationFrame(() => { renderScheduled = false; render(); });
+}
+
+function render() {
+  // Determine effective resolution: lower during drag for responsiveness
+  const effectiveRes = dragging ? Math.min(params.res, 200) : params.res;
+
+  const currentKey = spectrumKey();
+  const needSpectrum = currentKey !== spectrumParamsKey || !cachedSpectrum;
+
+  const id = ++pendingRender;
+  const p = { ...params, res: effectiveRes };
+
+  if (needSpectrum) {
+    worker.postMessage({ type: 'both', params: p, id });
+  } else {
+    worker.postMessage({ type: 'plate', params: p, id });
+    // Spectrum unchanged — just redraw marker
+    renderSpectrumFromCache();
+  }
+}
+
+function renderPlate(result) {
+  const canvas = $('plate');
+  const { data, N, maxVal } = result;
+  const displayRes = params.res;
+
+  // Always keep canvas at full display resolution to prevent size jumps
+  canvas.width = displayRes;
+  canvas.height = displayRes;
+  const ctx = canvas.getContext('2d');
+
+  // Build the N×N image into a temp canvas, then scale up if needed
+  const imgData = ctx.createImageData(N, N);
+  const px = imgData.data;
+
+  // Build LUT if needed
+  buildColormapLUT(params.colormap);
+
+  const sqrtMax = Math.sqrt(maxVal || 1);
+  const invSqrtMax = 1 / sqrtMax;
+  const lut = colormapLUT;
+  const totalPixels = N * N;
+
+  for (let i = 0; i < totalPixels; i++) {
+    const t = Math.sqrt(data[i]) * invSqrtMax;
+    const idx = (t >= 1 ? 255 : t <= 0 ? 0 : (t * 255 + 0.5) | 0) * 3;
+    const pi = i * 4;
+    px[pi] = lut[idx];
+    px[pi + 1] = lut[idx + 1];
+    px[pi + 2] = lut[idx + 2];
+    px[pi + 3] = 255;
+  }
+
+  if (N === displayRes) {
+    // Full resolution — direct blit
+    ctx.putImageData(imgData, 0, 0);
+  } else {
+    // Low-res preview — draw to offscreen canvas then scale up
+    const tmp = new OffscreenCanvas(N, N);
+    const tmpCtx = tmp.getContext('2d');
+    tmpCtx.putImageData(imgData, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(tmp, 0, 0, displayRes, displayRes);
+  }
+
+  // Draw driving point marker (always in display coordinates)
+  const dpx = params.xdrive * displayRes;
+  const dpy = params.ydrive * displayRes;
+  ctx.strokeStyle = '#ff4444';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(dpx, dpy, 6, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(dpx - 3, dpy); ctx.lineTo(dpx + 3, dpy);
+  ctx.moveTo(dpx, dpy - 3); ctx.lineTo(dpx, dpy + 3);
+  ctx.stroke();
+}
+
+function renderSpectrumFromCache() {
+  if (!cachedSpectrum) return;
+  const spec = cachedSpectrum;
+  const canvas = $('spectrum');
+  const wrap = $('spectrum-wrap');
+  canvas.width = wrap.clientWidth;
+  canvas.height = wrap.clientHeight;
+  const W = canvas.width;
+  const H = canvas.height;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+
+  let maxSpec = 0;
+  for (let i = 0; i < spec.length; i++) if (spec[i] > maxSpec) maxSpec = spec[i];
+  if (maxSpec < 1e-20) maxSpec = 1;
+
+  ctx.strokeStyle = '#7aa2f7';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let i = 0; i < spec.length; i++) {
+    const x = (i / spec.length) * W;
+    const y = H - (Math.sqrt(spec[i] / maxSpec)) * (H - 10) - 5;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(122, 162, 247, 0.1)';
+  ctx.fill();
+
+  // Current frequency marker
+  const fNorm = ((params.freq + params.fine) - 0.1) / 29.9;
+  const fx = fNorm * W;
+  ctx.strokeStyle = '#ff4444';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(fx, 0);
+  ctx.lineTo(fx, H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#555';
+  ctx.font = '10px sans-serif';
+  ctx.textAlign = 'center';
+  for (let f = 5; f <= 25; f += 5) {
+    const lx = ((f - 0.1) / 29.9) * W;
+    ctx.fillText(f.toFixed(0), lx, H - 2);
+  }
+}
+
+function updateInfo(result) {
+  $('info-modes').textContent = result.modes;
+  $('info-neff').textContent = result.neff.toFixed(2);
+  $('info-dom').textContent = `(${result.domN1}, ${result.domN2})`;
+  $('info-eta').textContent = result.eta.toExponential(2);
+}
+
+// --- Initial render ---
+render();
+</script>
+</body>
+</html>

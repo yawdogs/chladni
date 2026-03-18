@@ -400,10 +400,8 @@ function spectrumKey() {
 }
 
 // ============================================================
-// Web Worker (inline via Blob URL)
+// PHYSICS: Compute functions (run inline, or promoted to Worker)
 // ============================================================
-const workerCode = `
-"use strict";
 
 // Compute plate response |Psi(x,y)|^2
 function computePlate(p) {
@@ -417,8 +415,6 @@ function computePlate(p) {
   const g2 = gamma * gamma;
   const PI = Math.PI;
 
-  // Collect modes and compute Xi
-  // Use flat arrays for hot-loop performance
   const maxModes = (nmax + 1) * (nmax + 1);
   const mN1 = new Int32Array(maxModes);
   const mN2 = new Int32Array(maxModes);
@@ -432,7 +428,6 @@ function computePlate(p) {
   for (let n1 = 0; n1 <= nmax; n1++) {
     for (let n2 = 0; n2 <= nmax; n2++) {
       if (n1 === 0 && n2 === 0) continue;
-
       const ev = (1 - delta) * n1 * n1 + (1 + delta) * n2 * n2;
       const ev2 = ev * ev;
       const dr = ev2 - w2 + g2;
@@ -442,7 +437,6 @@ function computePlate(p) {
 
       const phiDrive = Math.cos(n1 * PI * xp) * Math.cos(n2 * PI * yp);
       const phi2 = phiDrive * phiDrive;
-
       let norm = 1;
       if (n1 > 0) norm *= 2;
       if (n2 > 0) norm *= 2;
@@ -450,29 +444,23 @@ function computePlate(p) {
       xiRe += norm * w2 * phi2 * dr / denom2;
       xiIm += norm * w2 * phi2 * di / denom2;
 
-      // Store for later
       const idx = modeCount++;
       mN1[idx] = n1;
       mN2[idx] = n2;
-      // Temporarily store intermediate values; we'll compute coefficients after Xi is done
-      mCRe[idx] = phiDrive; // reuse as phiDrive
-      mCIm[idx] = denom2;   // reuse as denom2
-      mCoeffMag2[idx] = norm; // reuse as norm
+      mCRe[idx] = phiDrive;
+      mCIm[idx] = denom2;
+      mCoeffMag2[idx] = norm;
     }
   }
 
-  // Coupling
   const coupRe = 1 + alpha * xiRe;
   const coupIm = alpha * xiIm;
   const coup2 = coupRe * coupRe + coupIm * coupIm;
-
   const prefRe = 4 * mratio * coupRe / coup2;
   const prefIm = -4 * mratio * coupIm / coup2;
-
   const axi2 = alpha * alpha * (xiRe * xiRe + xiIm * xiIm);
   const eta = mratio * mratio * axi2 / coup2;
 
-  // Compute actual mode coefficients and Neff
   let totalMag2 = 0;
   let domIdx = 0, domVal = 0;
   let entropy = 0;
@@ -483,32 +471,27 @@ function computePlate(p) {
     const phiDrive = mCRe[idx];
     const denom2 = mCIm[idx];
     const norm = mCoeffMag2[idx];
-
     const ev = (1 - delta) * n1 * n1 + (1 + delta) * n2 * n2;
     const ev2 = ev * ev;
     const dr = ev2 - w2 + g2;
     const di = 2 * w * gamma;
-
     const scale = phiDrive / denom2;
     mCRe[idx] = (prefRe * dr + prefIm * di) * scale * norm;
     mCIm[idx] = (prefIm * dr - prefRe * di) * scale * norm;
-
     const cmag2 = norm * phiDrive * phiDrive / denom2;
     mCoeffMag2[idx] = cmag2;
     totalMag2 += cmag2;
     if (cmag2 > domVal) { domVal = cmag2; domIdx = idx; }
   }
 
-  // Neff
   for (let i = 0; i < modeCount; i++) {
-    const p = mCoeffMag2[i] / totalMag2;
-    if (p > 1e-15) entropy -= p * Math.log(p);
+    const p2 = mCoeffMag2[i] / totalMag2;
+    if (p2 > 1e-15) entropy -= p2 * Math.log(p2);
   }
   const neff = Math.exp(entropy);
   const domN1 = mN1[domIdx];
   const domN2 = mN2[domIdx];
 
-  // Precompute cos tables
   const cosFlat = new Float64Array((nmax + 1) * N);
   for (let n = 0; n <= nmax; n++) {
     const off = n * N;
@@ -517,10 +500,8 @@ function computePlate(p) {
     }
   }
 
-  // Build |Psi|^2 grid using flat typed arrays in the hot loop
   const data = new Float64Array(N * N);
   let maxVal = 0;
-
   for (let iy = 0; iy < N; iy++) {
     const rowOff = iy * N;
     for (let ix = 0; ix < N; ix++) {
@@ -549,7 +530,6 @@ function computeSpectrum(p) {
   const PI = Math.PI;
   const g2 = gamma * gamma;
 
-  // Precompute mode-independent values
   const maxModes = (nmax + 1) * (nmax + 1);
   const mEv2 = new Float64Array(maxModes);
   const mPhi2Norm = new Float64Array(maxModes);
@@ -573,7 +553,6 @@ function computeSpectrum(p) {
     const w = 0.1 + (i / numPoints) * 29.9;
     const w2 = w * w;
     const twoWG = 2 * w * gamma;
-
     let xiRe = 0, xiIm = 0;
     for (let m = 0; m < mc; m++) {
       const dr = mEv2[m] - w2 + g2;
@@ -583,7 +562,6 @@ function computeSpectrum(p) {
       xiRe += contrib * dr;
       xiIm += contrib * twoWG;
     }
-
     const coupRe = 1 + alpha * xiRe;
     const coupIm = alpha * xiIm;
     const coup2 = coupRe * coupRe + coupIm * coupIm;
@@ -593,102 +571,42 @@ function computeSpectrum(p) {
   return result;
 }
 
-self.onmessage = function(e) {
-  const { type, params, id } = e.data;
-  if (type === 'plate') {
-    const result = computePlate(params);
-    self.postMessage({ type: 'plate', result, id }, [result.data.buffer]);
-  } else if (type === 'spectrum') {
-    const result = computeSpectrum(params);
-    self.postMessage({ type: 'spectrum', result, id }, [result.buffer]);
-  } else if (type === 'both') {
-    const plateResult = computePlate(params);
-    const specResult = computeSpectrum(params);
-    self.postMessage({ type: 'both', plateResult, specResult, id }, [plateResult.data.buffer, specResult.buffer]);
-  }
-};
-`;
+// ============================================================
+// Dispatch: run compute directly on main thread
+// (Worker promotion blocked by CSP on most hosts)
+// ============================================================
 
-// Try creating a Web Worker; fall back to main-thread if blocked by CSP
-let worker = null;
-let useWorker = false;
-try {
-  const workerBlob = new Blob([workerCode], { type: 'application/javascript' });
-  const workerURL = URL.createObjectURL(workerBlob);
-  worker = new Worker(workerURL);
-  useWorker = true;
-  // Detect worker errors (e.g. CSP blocks execution inside the worker)
-  worker.onerror = function() {
-    console.warn('Web Worker failed, falling back to main thread');
-    useWorker = false;
-    worker = null;
-    // Re-render with main-thread fallback so the initial frame still appears
-    scheduleRender();
-  };
-} catch (e) {
-  console.warn('Web Worker creation failed, using main thread:', e);
-}
-
-// Main-thread fallback: extract compute functions from worker code
-// Strip the self.onmessage handler and return the two functions
-let mainThreadCompute = null;
-{
-  const fallbackCode = workerCode.replace(/self\.onmessage[\s\S]*$/, '') +
-    '\nreturn { computePlate, computeSpectrum };';
-  try {
-    mainThreadCompute = new Function(fallbackCode)();
-  } catch(e) {
-    console.warn('Main-thread fallback init failed:', e);
-  }
-}
-
-let pendingRender = 0;
 let lastPlateResult = null;
 
-function handleWorkerResult(type, data) {
+function handleResult(type, data) {
   if (type === 'plate') {
-    lastPlateResult = data.result || data;
+    lastPlateResult = data;
     renderPlate(lastPlateResult);
     updateInfo(lastPlateResult);
   } else if (type === 'spectrum') {
-    cachedSpectrum = data.result || data;
+    cachedSpectrum = data;
     spectrumParamsKey = spectrumKey();
     renderSpectrumFromCache();
   } else if (type === 'both') {
-    lastPlateResult = data.plateResult;
+    lastPlateResult = data.plate;
     renderPlate(lastPlateResult);
     updateInfo(lastPlateResult);
-    cachedSpectrum = data.specResult;
+    cachedSpectrum = data.spectrum;
     spectrumParamsKey = spectrumKey();
     renderSpectrumFromCache();
   }
 }
 
-if (worker) {
-  worker.onmessage = function(e) {
-    const { type, id } = e.data;
-    if (id < pendingRender) return;
-    handleWorkerResult(type, e.data);
-  };
-}
-
-function dispatchCompute(type, p, id) {
-  if (useWorker && worker) {
-    worker.postMessage({ type, params: p, id });
-  } else {
-    // Main-thread fallback
-    const fns = mainThreadCompute;
-    if (!fns) return;
-    if (type === 'plate') {
-      handleWorkerResult('plate', { result: fns.computePlate(p) });
-    } else if (type === 'spectrum') {
-      handleWorkerResult('spectrum', { result: fns.computeSpectrum(p) });
-    } else if (type === 'both') {
-      handleWorkerResult('both', {
-        plateResult: fns.computePlate(p),
-        specResult: fns.computeSpectrum(p)
-      });
-    }
+function dispatchCompute(type, p) {
+  if (type === 'plate') {
+    handleResult('plate', computePlate(p));
+  } else if (type === 'spectrum') {
+    handleResult('spectrum', computeSpectrum(p));
+  } else if (type === 'both') {
+    handleResult('both', {
+      plate: computePlate(p),
+      spectrum: computeSpectrum(p)
+    });
   }
 }
 
@@ -853,24 +771,9 @@ function findResonances() {
   // Use synchronous fallback for spectrum (fast enough for one-shot)
   const needsCompute = spectrumKey() !== spectrumParamsKey || !cachedSpectrum;
   if (needsCompute) {
-    if (useWorker && worker) {
-      // Request spectrum from worker and defer peak finding
-      const id = ++pendingRender;
-      worker.postMessage({ type: 'spectrum', params: { ...params }, id });
-      const origHandler = worker.onmessage;
-      worker.onmessage = function(e) {
-        origHandler(e);
-        if (e.data.type === 'spectrum' && e.data.id === id) {
-          worker.onmessage = origHandler;
-          showResonancePeaks();
-        }
-      };
-    } else {
-      // Main-thread fallback
-      dispatchCompute('spectrum', { ...params }, ++pendingRender);
-      showResonancePeaks();
-    }
-  } else {
+    dispatchCompute('spectrum', { ...params });
+  }
+  if (cachedSpectrum) {
     showResonancePeaks();
   }
 }
@@ -945,7 +848,7 @@ function stopScan() {
 }
 
 // ============================================================
-// Rendering (main thread — uses LUT, receives data from worker)
+// Rendering (uses colormap LUT for fast pixel fill)
 // ============================================================
 let renderScheduled = false;
 
@@ -962,13 +865,12 @@ function render() {
   const currentKey = spectrumKey();
   const needSpectrum = currentKey !== spectrumParamsKey || !cachedSpectrum;
 
-  const id = ++pendingRender;
   const p = { ...params, res: effectiveRes };
 
   if (needSpectrum) {
-    dispatchCompute('both', p, id);
+    dispatchCompute('both', p);
   } else {
-    dispatchCompute('plate', p, id);
+    dispatchCompute('plate', p);
     // Spectrum unchanged — just redraw marker
     renderSpectrumFromCache();
   }

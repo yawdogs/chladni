@@ -609,34 +609,88 @@ self.onmessage = function(e) {
 };
 `;
 
-const workerBlob = new Blob([workerCode], { type: 'application/javascript' });
-const workerURL = URL.createObjectURL(workerBlob);
-const worker = new Worker(workerURL);
+// Try creating a Web Worker; fall back to main-thread if blocked by CSP
+let worker = null;
+let useWorker = false;
+try {
+  const workerBlob = new Blob([workerCode], { type: 'application/javascript' });
+  const workerURL = URL.createObjectURL(workerBlob);
+  worker = new Worker(workerURL);
+  useWorker = true;
+  // Detect worker errors (e.g. CSP blocks execution inside the worker)
+  worker.onerror = function() {
+    console.warn('Web Worker failed, falling back to main thread');
+    useWorker = false;
+    worker = null;
+    // Re-render with main-thread fallback so the initial frame still appears
+    scheduleRender();
+  };
+} catch (e) {
+  console.warn('Web Worker creation failed, using main thread:', e);
+}
 
-let pendingRender = 0; // incremented on each request; stale responses are discarded
+// Main-thread fallback: extract compute functions from worker code
+// Strip the self.onmessage handler and return the two functions
+let mainThreadCompute = null;
+{
+  const fallbackCode = workerCode.replace(/self\.onmessage[\s\S]*$/, '') +
+    '\nreturn { computePlate, computeSpectrum };';
+  try {
+    mainThreadCompute = new Function(fallbackCode)();
+  } catch(e) {
+    console.warn('Main-thread fallback init failed:', e);
+  }
+}
+
+let pendingRender = 0;
 let lastPlateResult = null;
 
-worker.onmessage = function(e) {
-  const { type, id } = e.data;
-  if (id < pendingRender) return; // stale result, discard
-
+function handleWorkerResult(type, data) {
   if (type === 'plate') {
-    lastPlateResult = e.data.result;
+    lastPlateResult = data.result || data;
     renderPlate(lastPlateResult);
     updateInfo(lastPlateResult);
   } else if (type === 'spectrum') {
-    cachedSpectrum = e.data.result;
+    cachedSpectrum = data.result || data;
     spectrumParamsKey = spectrumKey();
     renderSpectrumFromCache();
   } else if (type === 'both') {
-    lastPlateResult = e.data.plateResult;
+    lastPlateResult = data.plateResult;
     renderPlate(lastPlateResult);
     updateInfo(lastPlateResult);
-    cachedSpectrum = e.data.specResult;
+    cachedSpectrum = data.specResult;
     spectrumParamsKey = spectrumKey();
     renderSpectrumFromCache();
   }
-};
+}
+
+if (worker) {
+  worker.onmessage = function(e) {
+    const { type, id } = e.data;
+    if (id < pendingRender) return;
+    handleWorkerResult(type, e.data);
+  };
+}
+
+function dispatchCompute(type, p, id) {
+  if (useWorker && worker) {
+    worker.postMessage({ type, params: p, id });
+  } else {
+    // Main-thread fallback
+    const fns = mainThreadCompute;
+    if (!fns) return;
+    if (type === 'plate') {
+      handleWorkerResult('plate', { result: fns.computePlate(p) });
+    } else if (type === 'spectrum') {
+      handleWorkerResult('spectrum', { result: fns.computeSpectrum(p) });
+    } else if (type === 'both') {
+      handleWorkerResult('both', {
+        plateResult: fns.computePlate(p),
+        specResult: fns.computeSpectrum(p)
+      });
+    }
+  }
+}
 
 // ============================================================
 // Colormap LUT — 256-entry precomputed table
@@ -799,17 +853,23 @@ function findResonances() {
   // Use synchronous fallback for spectrum (fast enough for one-shot)
   const needsCompute = spectrumKey() !== spectrumParamsKey || !cachedSpectrum;
   if (needsCompute) {
-    // Request spectrum from worker and defer peak finding
-    const id = ++pendingRender;
-    worker.postMessage({ type: 'spectrum', params: { ...params }, id });
-    const origHandler = worker.onmessage;
-    worker.onmessage = function(e) {
-      origHandler(e);
-      if (e.data.type === 'spectrum' && e.data.id === id) {
-        worker.onmessage = origHandler;
-        showResonancePeaks();
-      }
-    };
+    if (useWorker && worker) {
+      // Request spectrum from worker and defer peak finding
+      const id = ++pendingRender;
+      worker.postMessage({ type: 'spectrum', params: { ...params }, id });
+      const origHandler = worker.onmessage;
+      worker.onmessage = function(e) {
+        origHandler(e);
+        if (e.data.type === 'spectrum' && e.data.id === id) {
+          worker.onmessage = origHandler;
+          showResonancePeaks();
+        }
+      };
+    } else {
+      // Main-thread fallback
+      dispatchCompute('spectrum', { ...params }, ++pendingRender);
+      showResonancePeaks();
+    }
   } else {
     showResonancePeaks();
   }
@@ -906,9 +966,9 @@ function render() {
   const p = { ...params, res: effectiveRes };
 
   if (needSpectrum) {
-    worker.postMessage({ type: 'both', params: p, id });
+    dispatchCompute('both', p, id);
   } else {
-    worker.postMessage({ type: 'plate', params: p, id });
+    dispatchCompute('plate', p, id);
     // Spectrum unchanged — just redraw marker
     renderSpectrumFromCache();
   }
